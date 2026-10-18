@@ -2131,6 +2131,21 @@ function nn(t) {
     n = t.map((t) => t.id);
   return [...new Set(n)].map((t) => e[t]);
 }
+// Archive.html can pin uniqueIds/nicknames in author.manual. A pinned list
+// stays exactly as edited; TikTok still refreshes follower/heart/video counts.
+function preserveManualAuthorNames(prev, draft) {
+  const manual = prev && prev.manual;
+  if (manual && Array.isArray(manual.uniqueIds) && manual.uniqueIds.length)
+    draft.uniqueIds = manual.uniqueIds.slice();
+  else if (prev)
+    draft.uniqueIds = [...new Set([...draft.uniqueIds, ...prev.uniqueIds])];
+  if (manual && Array.isArray(manual.nicknames) && manual.nicknames.length)
+    draft.nicknames = manual.nicknames.slice();
+  else if (prev)
+    draft.nicknames = [...new Set([...draft.nicknames, ...prev.nicknames])];
+  if (manual) draft.manual = manual;
+  return draft;
+}
 function on(t, e) {
   try {
     ((Xt.j.videoDescriptions[t.id] = t.desc),
@@ -2175,9 +2190,7 @@ function on(t, e) {
                 (null == r ? void 0 : r.videoCount) ||
                 0,
             };
-          r &&
-            ((a.uniqueIds = [...new Set([...a.uniqueIds, ...r.uniqueIds])]),
-            (a.nicknames = [...new Set([...a.nicknames, ...r.nicknames])]));
+          preserveManualAuthorNames(r, a);
           return Object.assign({}, r, a);
         })(t, Xt.j)),
         xt("authors")));
@@ -3652,9 +3665,7 @@ function ji(t) {
       signature: r || (null == u ? void 0 : u.signature) || "",
       privateAccount: a || (null == u ? void 0 : u.privateAccount) || !1,
     };
-  (u &&
-    ((d.uniqueIds = [...new Set([i, ...u.uniqueIds])]),
-    (d.nicknames = [...new Set([o, ...u.nicknames])])),
+  (preserveManualAuthorNames(u, d),
     (Xt.j.authors[n] = d),
     xt("authors"));
 }

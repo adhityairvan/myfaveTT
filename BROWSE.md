@@ -165,7 +165,7 @@ Clicking a row opens a full-screen overlay:
 
 - Center: a `<video>` with controls, autoplay, and loop. Its `src` is the relative MP4 path, for example `data/Likes/videos/123.mp4`.
 - Right side: file size, a link to the file on disk, like and play counts, caption, post date, the TikTok URL `https://www.tiktok.com/@<user>/video/<id>`, author names, and follower count. If TikTok muted the video, the panel says the link may not open.
-- Arrow keys and the mouse wheel move to the previous or next row and keep the list scrolled to that row. Escape closes the player. Leaving the browser tab pauses playback.
+- Up and down arrow keys, and the mouse wheel, move to the previous or next row and keep the list scrolled to that row. Left and right arrow keys skip 3 seconds backward or forward in the open video. Escape closes the player. Leaving the browser tab pauses playback.
 
 Volume starts at 50% and stays in memory for that page load. It is not written back to the folder.
 
