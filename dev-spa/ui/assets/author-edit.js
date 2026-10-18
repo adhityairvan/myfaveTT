@@ -325,13 +325,155 @@ async function authorEditAcquireDir() {
   return picked;
 }
 
+function authorEditStamp() {
+  var now = new Date();
+  function pad(value, width) {
+    return String(value).padStart(width, "0");
+  }
+  return (
+    now.getFullYear() +
+    "-" +
+    pad(now.getMonth() + 1, 2) +
+    "-" +
+    pad(now.getDate(), 2) +
+    "-" +
+    pad(now.getHours(), 2) +
+    "-" +
+    pad(now.getMinutes(), 2) +
+    "-" +
+    pad(now.getSeconds(), 2) +
+    "-" +
+    pad(now.getMilliseconds(), 3)
+  );
+}
+
+function authorEditBackupError(message) {
+  var failed = new Error(message);
+  failed.name = "BackupFailed";
+  return failed;
+}
+
+async function authorEditCopyFile(srcHandle, destDir, name) {
+  var file = await srcHandle.getFile();
+  var bytes = await file.arrayBuffer();
+  var dest = await destDir.getFileHandle(name, { create: true });
+  var writable = await dest.createWritable();
+  await writable.write(bytes);
+  await writable.close();
+}
+
+async function authorEditPruneNamed(dir, keep) {
+  var names = [];
+  for await (var name of dir.keys()) names.push(name);
+  names.sort();
+  while (names.length > keep) await dir.removeEntry(names.shift(), { recursive: true });
+}
+
+async function authorEditBackupDatabase(dir) {
+  var data = await dir.getDirectoryHandle("data");
+  var appdata = await data.getDirectoryHandle(".appdata");
+  var backups = await appdata.getDirectoryHandle("backups", { create: true });
+  var root = await backups.getDirectoryHandle("author-edits", { create: true });
+  var stamp = authorEditStamp();
+  var folder = await root.getDirectoryHandle(stamp, { create: true });
+  var copied = [];
+  try {
+    var entries = appdata.entries ? appdata.entries() : null;
+    if (entries) {
+      for await (var entry of entries) {
+        var name = entry[0];
+        var handle = entry[1];
+        if (!handle || handle.kind !== "file") continue;
+        if (!name.endsWith(".js") && !name.endsWith(".json")) continue;
+        await authorEditCopyFile(handle, folder, name);
+        copied.push(name);
+      }
+    } else {
+      for await (var fallbackName of appdata.keys()) {
+        if (!fallbackName.endsWith(".js") && !fallbackName.endsWith(".json")) continue;
+        await authorEditCopyFile(await appdata.getFileHandle(fallbackName), folder, fallbackName);
+        copied.push(fallbackName);
+      }
+    }
+    if (!copied.length) throw new Error("no database files were found in data/.appdata");
+    var note = await folder.getFileHandle("why.txt", { create: true });
+    var noteWritable = await note.createWritable();
+    await noteWritable.write(
+      "This folder is a copy of the database files from data/.appdata, taken before an author nickname or @username edit in Archive.html.\n\n" +
+        "To undo that edit:\n" +
+        "1. Copy db_authors.js from this folder into data/.appdata, replacing the file there.\n" +
+        "2. Reload Archive.html.\n\n" +
+        "The other database files are included so this snapshot matches that moment. Restoring db_authors.js is enough to undo a name edit.\n"
+    );
+    await noteWritable.close();
+  } catch (err) {
+    try {
+      await root.removeEntry(stamp, { recursive: true });
+    } catch (cleanupErr) {}
+    if (err && err.name === "BackupFailed") throw err;
+    throw authorEditBackupError(
+      "The database was not changed. Backing it up failed" + (err && err.message ? ": " + err.message : ".")
+    );
+  }
+  try {
+    await authorEditPruneNamed(root, 10);
+  } catch (pruneErr) {}
+  return "data/.appdata/backups/author-edits/" + stamp;
+}
+
+async function authorEditReadAuthorsFile(dir) {
+  try {
+    var data = await dir.getDirectoryHandle("data");
+    var appdata = await data.getDirectoryHandle(".appdata");
+    var handle = await appdata.getFileHandle("db_authors.js");
+    return await (await handle.getFile()).text();
+  } catch (err) {
+    return null;
+  }
+}
+
 async function authorEditWriteToDir(dir, text) {
+  var current = await authorEditReadAuthorsFile(dir);
+  if (current === text) return null;
+  var backupPath = await authorEditBackupDatabase(dir);
   var data = await dir.getDirectoryHandle("data");
   var appdata = await data.getDirectoryHandle(".appdata");
   var file = await appdata.getFileHandle("db_authors.js", { create: true });
-  var writable = await file.createWritable();
-  await writable.write(text);
-  await writable.close();
+  try {
+    var writable = await file.createWritable();
+    await writable.write(text);
+    await writable.close();
+  } catch (err) {
+    var restored = false;
+    if (current !== null) {
+      try {
+        var restore = await file.createWritable();
+        await restore.write(current);
+        await restore.close();
+        restored = true;
+      } catch (restoreErr) {}
+    }
+    var failed = new Error(
+      restored
+        ? "The new names were not saved, and db_authors.js was put back. A backup is in " + backupPath + "."
+        : "Could not replace db_authors.js." +
+            (backupPath ? " Restore it from " + backupPath + " if that file looks empty." : "") +
+            (err && err.message ? " " + err.message : "")
+    );
+    failed.name = "BackupFailed";
+    throw failed;
+  }
+  return backupPath;
+}
+
+async function authorEditFetchCurrentAuthors() {
+  try {
+    var response = await fetch("data/.appdata/db_authors.js", { cache: "no-store" });
+    if (!response.ok) return null;
+    return await response.text();
+  } catch (err) {
+    return null;
+  }
 }
 
 async function authorEditWriteDatabase() {
@@ -360,22 +502,34 @@ async function authorEditWriteDatabase() {
     }
     var text = await authorEditFileText();
     if (dir) {
-      await authorEditWriteToDir(dir, text);
+      var backupPath = await authorEditWriteToDir(dir, text);
       authorEditWritePending({});
       authorEditNotice(
-        "Saved in data/.appdata/db_authors.js. Pinned names stay on the next TikTok download. Names you stopped pinning follow TikTok again. Follower counts still update.",
+        "Saved in data/.appdata/db_authors.js. " +
+          (backupPath ? "The previous database is in " + backupPath + ". " : "") +
+          "Pinned names stay on the next TikTok download. Names you stopped pinning follow TikTok again. Follower counts still update.",
         false
       );
-      return { where: "folder", text: text };
+      return { where: "folder", text: text, backup: backupPath };
     }
+    var previous = await authorEditFetchCurrentAuthors();
+    var stamp = authorEditStamp();
+    if (previous && previous !== text)
+      authorEditDownload("db_authors.backup-" + stamp + ".js", previous);
     authorEditDownload("db_authors.js", text);
     authorEditNotice(
-      "Downloaded db_authors.js. Replace data/.appdata/db_authors.js in this folder with that file. Until you replace it, the next TikTok download uses the names already in that file, not this tab.",
+      previous && previous !== text
+        ? "Downloaded db_authors.js and db_authors.backup-" +
+            stamp +
+            ".js. Put the backup in data/.appdata/backups/author-edits/ first, then replace data/.appdata/db_authors.js. Until you replace it, the next TikTok download uses the names already in that file, not this tab."
+        : "Downloaded db_authors.js. Before you replace data/.appdata/db_authors.js, copy the current file into data/.appdata/backups/author-edits/. Until you replace it, the next TikTok download uses the names already in that file, not this tab.",
       true
     );
     return { where: "download", text: text };
   } catch (err) {
-    authorEditNotice("Could not write db_authors.js. " + (err && err.message ? err.message : "Try again."), true);
+    var message = err && err.message ? err.message : "Try again.";
+    if (!err || err.name !== "BackupFailed") message = "Could not write db_authors.js. " + message;
+    authorEditNotice(message, true);
     return { where: "error" };
   } finally {
     authorEditSaving = false;
@@ -534,7 +688,7 @@ function authorEditEnsureDialog() {
   form.innerHTML =
     "<h2>Edit author</h2>" +
     '<p class="who"></p>' +
-    "<p>The first row is the name shown on the list. Older rows stay searchable. A list you change is kept when you download more videos: TikTok will not move its latest name back to the front. Follower counts still update. The numeric author id is unchanged, so files stay where they are.</p>" +
+    "<p>The first row is the name shown on the list. Older rows stay searchable. A list you change is kept when you download more videos: TikTok will not move its latest name back to the front. Follower counts still update. The numeric author id is unchanged, so files stay where they are. Saving first copies the current database into data/.appdata/backups/author-edits/.</p>" +
     '<fieldset><legend>Nicknames</legend><div class="rows" data-kind="nicknames"></div><button type="button" class="add-name" data-action="add" data-kind="nicknames">Add nickname</button></fieldset>' +
     '<fieldset><legend>@usernames</legend><div class="rows" data-kind="uniqueIds"></div><button type="button" class="add-name" data-action="add" data-kind="uniqueIds">Add @username</button></fieldset>' +
     '<p class="error" role="alert"></p>' +
