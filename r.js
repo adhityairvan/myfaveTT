@@ -1,11 +1,11 @@
 const t = "https://www.tiktok.com",
-  n = "https://ui.myfavett.com",
+  n = "http://localhost:5173",
   e = document.createElement("iframe");
 ((e.src = n),
   (e.id = "ui"),
   (e.allow = "local-network-access *"),
   document.body.appendChild(e));
-const o = "https://resync.myfavett.com",
+const o = "http://localhost:5174",
   c = document.createElement("iframe");
 ((c.src = o),
   (c.id = "resync"),

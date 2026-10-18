@@ -1,6 +1,6 @@
 (chrome.runtime.onInstalled.addListener(({ reason: t }) => {
   "install" === t &&
-    chrome.tabs.create({ url: "https://ui.myfavett.com?route=on-install" });
+    chrome.tabs.create({ url: "http://localhost:5173?route=on-install" });
 }),
   chrome.action.onClicked.addListener(() => {
     chrome.tabs.create({ url: "https://www.tiktok.com" });
