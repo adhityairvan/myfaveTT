@@ -1010,10 +1010,30 @@ async function ne() {
                 throw new Error("ts96");
             }
             const e = `${t}/covers/${a}.jpg`,
-              n = `${t}/videos/${a}.mp4`,
-              d = x(Xt.p, e).then((t) => A(t, c)),
-              f = x(Xt.p, n).then((t) => A(t, l));
-            switch ((await Promise.all([d, f]), (Xt.j.videos[a].size = u), i)) {
+              d = x(Xt.p, e).then((t) => A(t, c));
+            if (!Array.isArray(null == l ? void 0 : l.photos)) {
+              const n = `${t}/videos/${a}.mp4`;
+              await Promise.all([d, x(Xt.p, n).then((t) => A(t, l))]);
+            } else {
+              const { photos: n, audio: o } = l;
+              (await Promise.all([
+                d,
+                ...n.map(({ buf: e, ext: n }, i) =>
+                  x(Xt.p, `${t}/photos/${a}/${i + 1}.${n}`).then((t) =>
+                    A(t, e),
+                  ),
+                ),
+                o && x(Xt.p, `${t}/audio/${a}.mp3`).then((t) => A(t, o)),
+              ]),
+                Object.assign(Xt.j.videos[a], {
+                  isPhoto: !0,
+                  photoCount: n.length,
+                  photoExts: n.map((t) => t.ext),
+                  hasAudio: Boolean(o),
+                }),
+                xt("videos"));
+            }
+            switch (((Xt.j.videos[a].size = u), i)) {
               case "liked": {
                 (Xt.j.likes.downloaded.add(a),
                   xt("mainOrLikes"),
@@ -1782,7 +1802,14 @@ function Ce(t) {
     (n.authorStats =
       t.authorStats &&
       Oe(["followerCount", "heartCount", "videoCount"])(t.authorStats)),
-    (n.music = { id: null === (e = t.music) || void 0 === e ? void 0 : e.id }),
+    (n.music = {
+      id: null === (e = t.music) || void 0 === e ? void 0 : e.id,
+      playUrl: null == e ? void 0 : e.playUrl,
+    }),
+    t.imagePost &&
+      ((n.isPhoto = !0),
+      (n.photos = photoUrlsOf(t)),
+      (n.photoCover = photoCoverOf(t))),
     (n.bestQuality = (function (t) {
       var e, n;
       try {
@@ -1896,12 +1923,45 @@ const Ae = (t) => {
     null !== (e = null == t ? void 0 : t.includes("265")) && void 0 !== e && e
   );
 };
+function isPhotoPost(t) {
+  return Boolean(null == t ? void 0 : t.isPhoto || t.imagePost);
+}
+function photoUrlsOf(t) {
+  if (Array.isArray(t.photos)) return t.photos;
+  return (((null == t ? void 0 : t.imagePost) || {}).images || [])
+    .map((t) => {
+      var e;
+      return (
+        (null === (e = null == t ? void 0 : t.imageURL) || void 0 === e
+          ? void 0
+          : e.urlList) || []
+      ).filter(Boolean);
+    })
+    .filter((t) => t.length);
+}
+function photoCoverOf(t) {
+  var e, n, i, o;
+  const r =
+    (null ===
+      (i =
+        null === (n = null === (e = t.imagePost) || void 0 === e ? void 0 : e.cover) ||
+        void 0 === n
+          ? void 0
+          : n.imageURL) || void 0 === i
+      ? void 0
+      : i.urlList) || [];
+  return (
+    t.photoCover ||
+    r.find(Boolean) ||
+    (null === (o = t.video) || void 0 === o ? void 0 : o.cover) ||
+    (photoUrlsOf(t)[0] || [])[0]
+  );
+}
 function Ne(t) {
-  return (t.imagePost, !t.imagePost);
+  return !0;
 }
 function Le(t) {
   var e, n, i;
-  if (t.imagePost) return !0;
   const o = t.id;
   if (!o)
     return (
@@ -1924,6 +1984,10 @@ function Le(t) {
     )
       return !0;
   }
+  if (isPhotoPost(t))
+    return photoUrlsOf(t).length > 0
+      ? !0
+      : (E(new Error("photo post has no images"), "Pho101", "silently"), !1);
   return t.video
     ? t.video.duration
       ? t.bestQuality.url
@@ -2010,7 +2074,17 @@ function ze(t) {
   return (Number(n + "000") - Date.now()) / 1e3 / 60 < 30;
 }
 function Je(t) {
-  return [t.video.playAddr, t.video.cover].some(ze);
+  var e, n;
+  if (isPhotoPost(t))
+    return [
+      photoCoverOf(t),
+      ...photoUrlsOf(t).map((t) => t[0]),
+      null === (e = t.music) || void 0 === e ? void 0 : e.playUrl,
+    ].some(ze);
+  return [
+    null === (n = t.video) || void 0 === n ? void 0 : n.playAddr,
+    null == n ? void 0 : n.cover,
+  ].some(ze);
 }
 function We(t) {
   return t.some(Je);
@@ -2161,6 +2235,7 @@ function on(t, e) {
             audioId: null === (n = t.music) || void 0 === n ? void 0 : n.id,
           },
           o = e.videos[t.id];
+        isPhotoPost(t) && (i.isPhoto = !0);
         return Object.assign({}, o, i);
       })(t, Xt.j)),
       xt("videos"),
@@ -2260,6 +2335,7 @@ class un {
     }
   }
   get xt() {
+    if (isPhotoPost(this.Ot)) return !1;
     const t = this.Ot.video.duration;
     if ("number" != typeof t)
       return (E(new Error("duration not number"), "Pas722"), !0);
@@ -2287,13 +2363,109 @@ class un {
       itemData: this.Ot,
     }),
       await he(this, sn, "m", cn).call(this),
-      await he(this, sn, "m", ln).call(this));
+      ee[this.Ct] &&
+        (isPhotoPost(this.Ot)
+          ? await fetchPhotoPost(this)
+          : await he(this, sn, "m", ln).call(this)));
+  }
+}
+const photoExtByType = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/heic": "heic",
+  "image/avif": "avif",
+};
+function onDownloadRejected(t) {
+  an.Dt(t);
+  const e = re.Z - re.tt == 1;
+  ((re.tt = re.Z),
+    e ? re.et++ : (re.et = 1),
+    "following" !== re.B &&
+      re.et > 7 &&
+      E(
+        new Error("Pause - download rejected for multiple videos in a row"),
+        "Ifw969",
+      ));
+}
+async function fetchPhotoPost(t) {
+  var e;
+  const n = new AbortController(),
+    i = setTimeout(() => n.abort(), 1e5);
+  async function o(url, typePrefix) {
+    const ctrl = new AbortController(),
+      abort = () => ctrl.abort();
+    n.signal.addEventListener("abort", abort);
+    const connectTimer = setTimeout(abort, 15e3);
+    try {
+      const res = await fetch(url, {
+        signal: ctrl.signal,
+        credentials: typePrefix === "audio/" ? "include" : "omit",
+      });
+      if ((clearTimeout(connectTimer), 403 === res.status)) {
+        const t = new Error("rejected");
+        throw ((t.rejected = !0), t);
+      }
+      if (!String(res.status).startsWith("2"))
+        throw new Error(`status code ${res.status}`);
+      const type = (res.headers.get("Content-Type") || "")
+        .split(";")[0]
+        .trim();
+      if (!type.startsWith(typePrefix))
+        throw new Error(`${typePrefix} type is ${type}`);
+      const buf = await res.arrayBuffer();
+      if (0 === buf.byteLength) throw new Error("download result is 0 bit");
+      return { buf, type };
+    } finally {
+      (clearTimeout(connectTimer), n.signal.removeEventListener("abort", abort));
+    }
+  }
+  try {
+    const r = [];
+    for (const urls of photoUrlsOf(t.Ot)) {
+      let got;
+      for (const url of urls)
+        try {
+          got = await o(url, "image/");
+          break;
+        } catch (err) {
+          if (err.rejected || n.signal.aborted) throw err;
+        }
+      if (!got) throw new Error(`no working url for photo ${r.length + 1}`);
+      r.push({
+        buf: got.buf,
+        ext: photoExtByType[got.type] || got.type.slice(6) || "jpg",
+      });
+    }
+    if (!r.length) throw new Error("photo post has no images");
+    let a;
+    const s = null === (e = t.Ot.music) || void 0 === e ? void 0 : e.playUrl;
+    if (s)
+      try {
+        a = (await o(s, "audio/")).buf;
+      } catch (t) {
+        if (n.signal.aborted) throw t;
+        E(t, "Pho203", "silently");
+      }
+    const c = r.reduce((t, e) => t + e.buf.byteLength, 0) + (a ? a.byteLength : 0);
+    (ie.A(t.Ct, (c / 1024 / 1024).toFixed(1) + "MB"),
+      ie.N(t.Ct, { photos: r, audio: a }),
+      re.nt.clear());
+  } catch (e) {
+    if ((n.abort(), ie.L(t.Ct), e.rejected)) return void onDownloadRejected(t.Ct);
+    E(e, "Pho212", "silently");
+  } finally {
+    clearTimeout(i);
   }
 }
 ((sn = new WeakSet()),
   (cn = async function () {
     try {
-      const t = await fetch(this.Ot.video.cover),
+      const t = await fetch(
+          isPhotoPost(this.Ot) ? photoCoverOf(this.Ot) : this.Ot.video.cover,
+        ),
         e = t.headers.get("Content-Type");
       if (!(null == e ? void 0 : e.startsWith("image")))
         throw new Error(`cover type is ${e}`);
@@ -2322,22 +2494,7 @@ class un {
           credentials: "include",
         });
       if ((clearTimeout(t), 403 === i.status))
-        return (
-          an.Dt(this.Ct),
-          void (function () {
-            const t = re.Z - re.tt == 1;
-            ((re.tt = re.Z),
-              t ? re.et++ : (re.et = 1),
-              "following" !== re.B &&
-                re.et > 7 &&
-                E(
-                  new Error(
-                    "Pause - download rejected for multiple videos in a row",
-                  ),
-                  "Ifw969",
-                ));
-          })()
-        );
+        return void onDownloadRejected(this.Ct);
       if (!String(i.status).startsWith("2"))
         throw new Error(`video status code ${i.status}`);
       if (206 === i.status)
@@ -2383,7 +2540,7 @@ class un {
 const dn = {};
 let fn = 0;
 async function wn(t, e) {
-  if (!dt.S) return !1;
+  if (!dt.S || isPhotoPost(t)) return !1;
   const n = t.id,
     i = t.author.id;
   if (!n || !i) return !1;

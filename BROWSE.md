@@ -23,15 +23,21 @@ The user opens `Archive.html` in any browser (Chrome, Edge, Firefox, Safari). It
     Likes/
       videos/<tiktokId>.mp4
       covers/<tiktokId>.jpg
+      photos/<tiktokId>/<n>.<ext>   (photo posts only)
+      audio/<tiktokId>.mp3          (photo posts, when the music downloaded)
     Favorites/
       videos/<tiktokId>.mp4
       covers/<tiktokId>.jpg
+      photos/<tiktokId>/<n>.<ext>
+      audio/<tiktokId>.mp3
     Following/
       Avatars/small_<authorId>.jpg
       Avatars/large_<authorId>.jpg
       <authorId>/
         videos/<tiktokId>.mp4
         covers/<tiktokId>.jpg
+        photos/<tiktokId>/<n>.<ext>
+        audio/<tiktokId>.mp3
     .appdata/
       app.js
       db_likes.js
@@ -45,7 +51,7 @@ The user opens `Archive.html` in any browser (Chrome, Edge, Firefox, Safari). It
       backups/<YYYY-MM-DD>/   (rolling, last 10 days)
 ```
 
-Media files are named with the TikTok id, not the caption. Captions can be empty, too long, or contain characters that are illegal in a filename, and people rename themselves, so the viewer builds the path as `data/<category>/videos/<id>.mp4`.
+Media files are named with the TikTok id, not the caption. Captions can be empty, too long, or contain characters that are illegal in a filename, and people rename themselves, so the viewer builds a video path as `data/<category>/videos/<id>.mp4`. A photo post instead uses `photos/<id>/1.jpg`, `photos/<id>/2.jpg`, and so on, plus `audio/<id>.mp3` when the background music downloaded. The filename column shows `N photos` for those rows.
 
 The catalog is those six `db_*.js` files, not IndexedDB. IndexedDB (`myfaveTT`) is only the extension’s download cache while TikTok is open. The viewer never reads it.
 
@@ -74,7 +80,11 @@ videos[id] = {
   authorId, createTime,   // unix seconds
   diggCount, playCount,
   itemMute, audioId,
-  size                     // bytes, written after the MP4 lands
+  size,                    // written after the files land; for a photo post this is the slides plus the audio
+  isPhoto,                 // true for a photo post
+  photoCount,              // number of slides
+  photoExts,               // ["jpg", "webp", ...] one per slide, in order
+  hasAudio                 // true when audio/<id>.mp3 was saved
 }
 
 authors[id] = {
@@ -163,9 +173,9 @@ Each column has a pair of arrows. One click sorts ascending, the next descending
 
 Clicking a row opens a full-screen overlay:
 
-- Center: a `<video>` with controls, autoplay, and loop. Its `src` is the relative MP4 path, for example `data/Likes/videos/123.mp4`.
-- Right side: file size, a link to the file on disk, like and play counts, caption, post date, the TikTok URL `https://www.tiktok.com/@<user>/video/<id>`, author names, and follower count. If TikTok muted the video, the panel says the link may not open.
-- Up and down arrow keys, and the mouse wheel, move to the previous or next row and keep the list scrolled to that row. Left and right arrow keys skip 3 seconds backward or forward in the open video. Escape closes the player. Leaving the browser tab pauses playback.
+- Center: a `<video>` with controls, autoplay, and loop. Its `src` is the relative MP4 path, for example `data/Likes/videos/123.mp4`. A photo post shows the current slide instead, with previous and next buttons and an `n / N` counter. When `hasAudio` is set, a looping `<audio>` plays `audio/<id>.mp3` at the same starting volume.
+- Right side: file size, a link to the file on disk, like and play counts, caption, post date, the TikTok URL `https://www.tiktok.com/@<user>/video/<id>`, author names, and follower count. A photo post links to `https://www.tiktok.com/@<user>/photo/<id>`, and the file link points at the first slide. If TikTok muted the video, the panel says the link may not open.
+- Up and down arrow keys, and the mouse wheel, move to the previous or next row and keep the list scrolled to that row. Left and right arrow keys skip 3 seconds backward or forward in the open video. On a photo post those keys change slides. Escape closes the player. Leaving the browser tab pauses playback.
 
 Volume starts at 50% and stays in memory for that page load. It is not written back to the folder.
 

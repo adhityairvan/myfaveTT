@@ -91,6 +91,7 @@ save a preference, navigate, etc.).
    - `data/Likes/{videos,covers}/<id>.{mp4,jpg}`
    - `data/Favorites/{videos,covers}/<id>.{mp4,jpg}`
    - `data/Following/<authorId>/{videos,covers}/<id>.{mp4,jpg}`
+   - photo posts, in the same category folder: `photos/<id>/<n>.<ext>` and `audio/<id>.mp3`
    - `data/.appdata/db_*.js` — the actual database, serialized as JS files
      (see below), plus rotating daily backups (pruned to the last 10, unless
      it detects it's running as the developer's own account) and
@@ -157,6 +158,18 @@ folder" sets, progress pings back to the UI every 50 items). This extra hop
 through a same-origin-with-itself remote iframe is presumably there for
 crash/consistency bookkeeping done by the hosted app rather than for the
 extension code itself.
+
+A photo post (an item with `imagePost`, such as
+`tiktok.com/@user/photo/<id>`) used to be dropped by the list filters. It is
+now kept in Likes, Favorites, and Following runs. The same downloader fetches
+the cover, then each slide (trying every URL on that slide until one returns
+`image/*`), then `music.playUrl` when it is present. A failed music fetch
+does not fail the post. The slide and audio bytes skip the resync hop and are
+written as `photos/<id>/<n>.<ext>` and, when the music arrived,
+`audio/<id>.mp3`. The video record gains `isPhoto`, `photoCount`,
+`photoExts`, and `hasAudio`. `size` is the total of those files. An id already
+in `downloaded` or `inFolder` is not fetched again. The offline viewer shows
+the slides as a carousel with the music, and links to the `/photo/` URL.
 
 ### 3.5 Captcha & backoff
 
