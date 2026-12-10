@@ -1,13 +1,15 @@
 """Serve the mirrored SPAs.
 
-UI:     http://localhost:5173
-Resync: http://localhost:5174
+UI:     http://localhost:5173  (UI_PORT)
+Resync: http://localhost:5174  (RESYNC_PORT)
+Bind:   127.0.0.1 by default   (HOST)
 """
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
-import threading
 from pathlib import Path
+import signal
+import threading
 
 ROOT = Path(__file__).resolve().parent
 
@@ -44,16 +46,49 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
 
-def serve(directory: Path, port: int):
+def create_server(directory: Path, host: str, port: int) -> ThreadingHTTPServer:
     handler = partial(Handler, directory=str(directory))
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    print(f"http://localhost:{port}  ({directory.name})", flush=True)
-    httpd.serve_forever()
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def main():
+    host = os.environ.get("HOST", "127.0.0.1")
+    ui_port = int(os.environ.get("UI_PORT", "5173"))
+    resync_port = int(os.environ.get("RESYNC_PORT", "5174"))
+
+    servers = []
+    threads = []
+    for name, port in (("ui", ui_port), ("resync", resync_port)):
+        directory = ROOT / name
+        httpd = create_server(directory, host, port)
+        servers.append(httpd)
+        display_host = "localhost" if host == "127.0.0.1" else host
+        print(f"http://{display_host}:{port}  ({directory.name})", flush=True)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        threads.append(thread)
+
+    stop_event = threading.Event()
+
+    def handle_signal(_signum, _frame):
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, handle_signal)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, handle_signal)
+
+    try:
+        while not stop_event.is_set():
+            stop_event.wait(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for httpd in servers:
+            httpd.shutdown()
+            httpd.server_close()
+        for thread in threads:
+            thread.join(timeout=5)
 
 
 if __name__ == "__main__":
-    for name, port in (("ui", 5173), ("resync", 5174)):
-        threading.Thread(
-            target=serve, args=(ROOT / name, port), daemon=True
-        ).start()
-    threading.Event().wait()
+    main()

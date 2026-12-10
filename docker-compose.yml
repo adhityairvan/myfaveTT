@@ -1,0 +1,17 @@
+services:
+  spa:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: myfavett-spa:latest
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      UI_PORT: 5173
+      RESYNC_PORT: 5174
+    ports:
+      - "${UI_PORT:-5173}:5173"
+      - "${RESYNC_PORT:-5174}:5174"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true

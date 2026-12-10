@@ -1,0 +1,11 @@
+*
+!dev-spa
+dev-spa/*
+!dev-spa/serve.py
+!dev-spa/ui
+!dev-spa/ui/**
+!dev-spa/resync
+!dev-spa/resync/**
+**/__pycache__
+**/*.pyc
+**/.DS_Store
