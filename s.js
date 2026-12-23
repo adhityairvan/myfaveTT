@@ -454,17 +454,234 @@ const ct = (function (
           t.createObjectStore("following");
       }
     },
-  }),
-  lt = {
+  });
+const _fsBridgePending = new Map();
+let _fsBridgeSeq = 0;
+
+function _fsBridgeCall(op, payload = {}, transfer = []) {
+  const id = ++_fsBridgeSeq;
+  return new Promise((resolve, reject) => {
+    _fsBridgePending.set(id, { resolve, reject });
+    try {
+      sidebar.postMessage(
+        { direction: 8, __myfaveFsReq: true, id, op, payload },
+        n.chromeExtensionOrigin,
+        transfer,
+      );
+    } catch (err) {
+      _fsBridgePending.delete(id);
+      reject(err);
+    }
+  });
+}
+
+function _fsBridgeResolve(msg) {
+  const entry = _fsBridgePending.get(msg.id);
+  if (!entry) return;
+  _fsBridgePending.delete(msg.id);
+  if (msg.ok) {
+    entry.resolve(msg.result);
+  } else {
+    entry.reject(
+      new DOMException(
+        msg.errorMessage || msg.errorName || "FS bridge error",
+        msg.errorName || "Error",
+      ),
+    );
+  }
+}
+
+async function _toUint8Array(data) {
+  if (
+    data &&
+    typeof data === "object" &&
+    "type" in data &&
+    data.type === "write"
+  ) {
+    data = data.data;
+  }
+  if (typeof data === "string") return new TextEncoder().encode(data);
+  if (data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  }
+  return new Uint8Array(0);
+}
+
+function _validateEntryName(name) {
+  if (
+    !name ||
+    typeof name !== "string" ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\")
+  ) {
+    throw new TypeError("Invalid entry name: " + name);
+  }
+}
+
+class BridgeFileHandle {
+  constructor(root, rel, name) {
+    this.__myfaveFsBridge = true;
+    this.kind = "file";
+    this._root = root;
+    this._rel = rel;
+    this.name = name;
+  }
+  async getFile() {
+    const { bytes, lastModified } = await _fsBridgeCall("read", {
+      root: this._root,
+      rel: this._rel,
+    });
+    return new File([bytes], this.name, { lastModified });
+  }
+  async createWritable() {
+    const root = this._root;
+    const rel = this._rel;
+    const chunks = [];
+    const flush = async () => {
+      let total = 0;
+      for (const c of chunks) total += c.byteLength;
+      const combined = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        combined.set(c, offset);
+        offset += c.byteLength;
+      }
+      await _fsBridgeCall(
+        "write",
+        { root, rel, bytes: combined.buffer },
+        [combined.buffer],
+      );
+    };
+    const ws = new WritableStream({
+      async write(chunk) {
+        chunks.push(await _toUint8Array(chunk));
+      },
+      async close() {
+        await flush();
+      },
+      abort() {
+        chunks.length = 0;
+      },
+    });
+    ws.write = async (data) => {
+      const writer = ws.getWriter();
+      try {
+        await writer.write(data);
+      } finally {
+        writer.releaseLock();
+      }
+    };
+    ws.close = async () => {
+      const writer = ws.getWriter();
+      try {
+        await writer.close();
+      } finally {
+        writer.releaseLock();
+      }
+    };
+    return ws;
+  }
+}
+
+class BridgeDirHandle {
+  constructor(root, rel, name) {
+    this.__myfaveFsBridge = true;
+    this.kind = "directory";
+    this._root = root;
+    this._rel = rel;
+    this.name = name;
+  }
+  async queryPermission() {
+    return "granted";
+  }
+  async requestPermission() {
+    return "granted";
+  }
+  async *keys() {
+    const { keys } = await _fsBridgeCall("keys", {
+      root: this._root,
+      rel: this._rel,
+    });
+    for (const k of keys) yield k;
+  }
+  async getDirectoryHandle(name, opts = {}) {
+    _validateEntryName(name);
+    const rel = this._rel ? this._rel + "/" + name : name;
+    if (opts.create) {
+      await _fsBridgeCall("mkdir", { root: this._root, rel });
+    } else {
+      await _fsBridgeCall("stat", {
+        root: this._root,
+        rel,
+        kind: "directory",
+      });
+    }
+    return new BridgeDirHandle(this._root, rel, name);
+  }
+  async getFileHandle(name, opts = {}) {
+    _validateEntryName(name);
+    const rel = this._rel ? this._rel + "/" + name : name;
+    if (opts.create) {
+      await _fsBridgeCall("touch", { root: this._root, rel });
+    } else {
+      await _fsBridgeCall("stat", { root: this._root, rel, kind: "file" });
+    }
+    return new BridgeFileHandle(this._root, rel, name);
+  }
+  async removeEntry(name, opts = {}) {
+    _validateEntryName(name);
+    const rel = this._rel ? this._rel + "/" + name : name;
+    await _fsBridgeCall("remove", {
+      root: this._root,
+      rel,
+      recursive: Boolean(opts.recursive),
+    });
+  }
+}
+
+async function myfavePickDirectory(opts = {}) {
+  if ("function" == typeof showDirectoryPicker) {
+    return await showDirectoryPicker(opts);
+  }
+  const startIn =
+    opts && opts.startIn && opts.startIn.__myfaveFsBridge
+      ? opts.startIn._root
+      : opts && "string" == typeof opts.startIn
+        ? opts.startIn
+        : "videos";
+  const res = await _fsBridgeCall("pick", { startIn });
+  if (!res || res.cancelled) {
+    throw new DOMException("The user aborted a request.", "AbortError");
+  }
+  return new BridgeDirHandle(res.root, "", res.name);
+}
+
+const lt = {
     async _(t) {
       try {
         const e = await ct;
-        return await e.get("misc", t);
+        const val = await e.get("misc", t);
+        if (val && val.__myfaveFsBridge) {
+          return "function" == typeof showDirectoryPicker
+            ? void 0
+            : new BridgeDirHandle(val.root, "", val.name);
+        }
+        return val;
       } catch (t) {
         return void E(t, "Nxn397", "silently");
       }
     },
-    g: async (t, e) => (await ct).put("misc", e, t),
+    g: async (t, e) => {
+      const val =
+        e && e.__myfaveFsBridge
+          ? { __myfaveFsBridge: !0, root: e._root, name: e.name }
+          : e;
+      return (await ct).put("misc", val, t);
+    },
   };
 function ut(t) {
   return new Promise((e) => {
@@ -4346,7 +4563,7 @@ async function eo() {
       }
       to();
     })(
-      await showDirectoryPicker({ startIn: t || "videos", mode: "readwrite" }),
+      await myfavePickDirectory({ startIn: t || "videos", mode: "readwrite" }),
     );
   } catch (t) {
     Pi({ folderStatus: "not_provided" });
@@ -4464,11 +4681,10 @@ async function oo(e) {
 const ro = Date.now();
 async function ao(t) {
   try {
-    const {
-      origin: e,
-      data: { direction: o, type: r, payload: a },
-    } = t;
+    const { origin: e, data: d } = t;
     if (e !== n.chromeExtensionOrigin) return;
+    if (d && d.__myfaveFsResp) return void _fsBridgeResolve(d);
+    const { direction: o, type: r, payload: a } = d;
     if (
       (3 === o &&
         no(r, a).catch((t) => {

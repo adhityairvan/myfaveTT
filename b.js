@@ -9,7 +9,7 @@
     function (t) {
       const { initiator: e, method: r, requestHeaders: o, url: n } = t;
       if ("GET" !== r) return;
-      if (e.startsWith("chrome-extension://")) return;
+      if (!e || e.startsWith("chrome-extension://")) return;
       {
         const t = o.find((t) => "accept" === t.name.toLowerCase());
         if (!t) return;

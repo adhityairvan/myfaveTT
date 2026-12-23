@@ -9,6 +9,7 @@ const o = "http://localhost:5174",
   c = document.createElement("iframe");
 ((c.src = o),
   (c.id = "resync"),
+  (c.allow = "local-network-access *"),
   document.body.appendChild(c),
   (window.onmessage = function (i) {
     var a, r;
@@ -16,6 +17,7 @@ const o = "http://localhost:5174",
     if (s === t)
       switch (d.direction) {
         case 2:
+        case 8:
           return void (
             null === (a = e.contentWindow) ||
             void 0 === a ||
